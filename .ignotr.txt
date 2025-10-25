@@ -1,0 +1,5 @@
+# Budowanie projektu
+dotnet build McpServer.csproj
+
+# Uruchamianie serwera
+dotnet run --project McpServer.csproj
