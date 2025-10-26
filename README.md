@@ -1,6 +1,8 @@
-# Prosty serwer MCP w C#
+# Prosty serwer MCP w C# + Klient LLM
 
-Ten projekt implementuje prosty serwer Model Context Protocol (MCP) w języku C#.
+Ten repozytorium zawiera:
+- prosty serwer Model Context Protocol (MCP) w języku C# (projekt `McpServer`),
+- klienta w C#, który wykorzystuje Azure OpenAI (Chat Completions) do wywoływania narzędzi MCP przez LLM (projekt `McpClient`).
 
 ## Wymagania
 
@@ -12,10 +14,10 @@ Ten projekt implementuje prosty serwer Model Context Protocol (MCP) w języku C#
 dotnet build
 ```
 
-## Uruchamianie serwera
+## wysyłanie propmptu
 
 ```bash
-dotnet run
+dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
 ```
 
 ## Funkcjonalności
@@ -65,8 +67,10 @@ Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
 
 ## Struktura projektu
 
-- `Program.cs` - Główna logika serwera MCP
-- `McpServer.csproj` - Plik projektu .NET
+- `McpServer/Program.cs` - Główna logika serwera MCP
+- `McpServer/McpServer.csproj` - Plik projektu .NET serwera MCP
+- `McpClient/Program.cs` - Klient LLM (Azure OpenAI) integrujący narzędzia MCP
+- `McpClient/McpClient.csproj` - Plik projektu .NET klienta
 - `README.md` - Dokumentacja
 
 ## Implementacja
@@ -79,3 +83,36 @@ Serwer implementuje podstawowe metody protokołu MCP:
 - `prompts/list` - Lista promptów (pusta)
 
 Komunikaty są logowane do stderr, aby nie zakłócać komunikacji JSON-RPC przez stdout.
+
+## Klient MCP (C# + Azure OpenAI)
+
+Klient `McpClient` uruchamia lokalnie serwer MCP (projekt `McpServer`) przez `dotnet run`, pobiera listę narzędzi MCP, mapuje je na funkcje dla Chat Completions (tools/function calling), a następnie pozwala LLM automatycznie wzywać narzędzia. Wyniki z narzędzi zwracane są z powrotem do modelu, aż do uzyskania finalnej odpowiedzi.
+
+### Konfiguracja środowiska
+
+Ustaw zmienne środowiskowe (np. przez plik `.env` lub w środowisku powłoki):
+
+```bash
+export AZURE_OPENAI_API_KEY="<twój_klucz>"
+export AZURE_OPENAI_ENDPOINT="https://<twoja_nazwa>.openai.azure.com"
+export AZURE_OPENAI_CHAT_DEPLOYMENT="<nazwa_deploymentu_modelu>" # np. gpt-4o-mini
+# Opcjonalnie, jeśli projekt serwera nie jest w katalogu głównym repo:
+# export MCP_SERVER_PROJECT="/pełna/ścieżka/do/McpServer.csproj"
+```
+
+Obsługiwane są także aliasy: `AZURE_OPENAI_KEY`, `AZURE_OPENAI_ENDPOINT_BASE`, `AZURE_OPENAI_RESOURCE_ENDPOINT`, `AZURE_OPENAI_API_VERSION` (domyślnie `2024-08-01-preview`).
+
+### Budowanie i uruchomienie klienta
+
+```bash
+dotnet build
+dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
+```
+
+Przykładowy przepływ:
+1. Klient prosi model o rozwiązanie zadania i przekazuje specyfikacje narzędzi (pobraną z MCP).
+2. Model może poprosić o wywołanie narzędzia (tool_calls).
+3. Klient wywołuje odpowiednie narzędzie przez MCP (`tools/call`) i dołącza wynik jako wiadomość `tool`.
+4. Model finalizuje odpowiedź tekstową dla użytkownika.
+
+> Uwaga: W ramach tej migracji stary plik `azure_ai.py` został zastąpiony rozwiązaniem w .NET (projekt `McpClient`).
