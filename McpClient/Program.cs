@@ -28,98 +28,120 @@ internal class Program
             await mcp.InitializeAsync();
 
             var tools = await mcp.ListToolsAsync();
-            Console.Error.WriteLine($"Discovered {tools.Count} MCP tool(s)");
-
             var toolSpecs = ToolConverter.ToOpenAITools(tools);
 
-            var userPrompt = args.Length > 0
-                ? string.Join(" ", args)
-                : "podaj kontynenty świata.";
-
             var llm = new AzureChatClient(config);
-            var messages = new List<JObject>
+
+            bool interactive = args.Length == 0 || (args.Length > 0 && (args[0] == "--chat" || args[0] == "-i"));
+
+            // Base system message
+            var baseSystem = new JObject
             {
-                new JObject
-                {
-                    ["role"] = "system",
-                    ["content"] = "Jesteś pomocnikiem. Jeśli to potrzebne, używaj dostępnych narzędzi do wykonania zadania."
-                },
-                new JObject
-                {
-                    ["role"] = "user",
-                    ["content"] = userPrompt
-                }
+                ["role"] = "system",
+                ["content"] = "Jesteś pomocnikiem. Jeśli to potrzebne, używaj dostępnych narzędzi do wykonania zadania."
             };
 
-            const int maxToolIterations = 5;
-            for (int i = 0; i < maxToolIterations; i++)
+            if (interactive)
             {
-                var response = await llm.CreateChatCompletionAsync(messages, toolSpecs);
-                var choice = response["choices"]?[0] as JObject;
-                if (choice == null)
+                var messages = new List<JObject> { baseSystem };
+                Console.Error.WriteLine("Interactive chat: wpisz pytanie i Enter. Komendy: /reset, /exit.");
+                while (true)
                 {
-                    Console.Error.WriteLine("Brak odpowiedzi z LLM");
-                    return 2;
-                }
-
-                var msg = choice["message"] as JObject ?? new JObject();
-                var finishReason = choice["finish_reason"]?.ToString();
-
-                // If model directly answered without tools
-                var toolCalls = msg["tool_calls"] as JArray;
-                if (toolCalls == null || !toolCalls.HasValues)
-                {
-                    var content = msg["content"]?.ToString() ?? string.Empty;
-                    Console.WriteLine(content);
-                    return 0;
-                }
-
-                // Execute tool calls via MCP server
-                messages.Add(new JObject
-                {
-                    ["role"] = "assistant",
-                    ["content"] = msg["content"] ?? string.Empty,
-                    ["tool_calls"] = toolCalls
-                });
-
-                foreach (var tc in toolCalls!)
-                {
-                    var toolCall = (JObject)tc!;
-                    var callId = toolCall["id"]?.ToString();
-                    var f = toolCall["function"] as JObject;
-                    var name = f?["name"]?.ToString() ?? string.Empty;
-                    var argumentsJson = f?["arguments"]?.ToString() ?? "{}";
-
-                    JObject argsObj;
-                    try { argsObj = string.IsNullOrWhiteSpace(argumentsJson) ? new JObject() : JObject.Parse(argumentsJson); }
-                    catch
+                    Console.Write("you> ");
+                    var line = Console.ReadLine();
+                    if (line == null) break;
+                    var trimmed = line.Trim();
+                    if (string.Equals(trimmed, "/exit", StringComparison.OrdinalIgnoreCase) || string.Equals(trimmed, "/quit", StringComparison.OrdinalIgnoreCase))
+                        break;
+                    if (string.Equals(trimmed, "/reset", StringComparison.OrdinalIgnoreCase))
                     {
-                        // Azure sometimes returns non-strict JSON; try to coerce
-                        argsObj = new JObject { ["raw"] = argumentsJson };
+                        messages = new List<JObject> { baseSystem };
+                        Console.Error.WriteLine("[reset] Historia wyczyszczona.");
+                        continue;
                     }
+                    if (string.IsNullOrWhiteSpace(trimmed)) continue;
 
-                    var resultText = await mcp.CallToolAsync(name, argsObj);
-
-                    messages.Add(new JObject
+                    messages.Add(new JObject { ["role"] = "user", ["content"] = trimmed });
+                    var answer = await CompleteOnce(messages, toolSpecs, llm, mcp);
+                    if (answer == null)
                     {
-                        ["role"] = "tool",
-                        ["tool_call_id"] = callId,
-                        ["name"] = name,
-                        ["content"] = resultText
-                    });
+                        Console.Error.WriteLine("[błąd] Brak odpowiedzi.");
+                        continue;
+                    }
+                    Console.WriteLine(answer);
+                    messages.Add(new JObject { ["role"] = "assistant", ["content"] = answer });
                 }
-
-                // Continue loop for the model to use tool results
+                return 0;
             }
-
-            Console.Error.WriteLine("Przekroczono limit iteracji narzędzi.");
-            return 3;
+            else
+            {
+                var userPrompt = string.Join(" ", args);
+                var messages = new List<JObject> { baseSystem, new JObject { ["role"] = "user", ["content"] = userPrompt } };
+                var answer = await CompleteOnce(messages, toolSpecs, llm, mcp);
+                if (answer == null) return 2;
+                Console.WriteLine(answer);
+                return 0;
+            }
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Błąd: {ex.Message}\n{ex}");
             return 99;
         }
+    }
+
+    private static async Task<string?> CompleteOnce(List<JObject> messages, JArray toolSpecs, AzureChatClient llm, McpJsonRpcClient mcp)
+    {
+        const int maxToolIterations = 5;
+        for (int i = 0; i < maxToolIterations; i++)
+        {
+            var response = await llm.CreateChatCompletionAsync(messages, toolSpecs);
+            var choice = response["choices"]?[0] as JObject;
+            if (choice == null)
+            {
+                return null;
+            }
+
+            var msg = choice["message"] as JObject ?? new JObject();
+
+            var toolCalls = msg["tool_calls"] as JArray;
+            if (toolCalls == null || !toolCalls.HasValues)
+            {
+                return msg["content"]?.ToString() ?? string.Empty;
+            }
+
+            // Execute tool calls via MCP server
+            messages.Add(new JObject
+            {
+                ["role"] = "assistant",
+                ["content"] = msg["content"] ?? string.Empty,
+                ["tool_calls"] = toolCalls
+            });
+
+            foreach (var tc in toolCalls!)
+            {
+                var toolCall = (JObject)tc!;
+                var callId = toolCall["id"]?.ToString();
+                var f = toolCall["function"] as JObject;
+                var name = f?["name"]?.ToString() ?? string.Empty;
+                var argumentsJson = f?["arguments"]?.ToString() ?? "{}";
+
+                JObject argsObj;
+                try { argsObj = string.IsNullOrWhiteSpace(argumentsJson) ? new JObject() : JObject.Parse(argumentsJson); }
+                catch { argsObj = new JObject { ["raw"] = argumentsJson }; }
+
+                var resultText = await mcp.CallToolAsync(name, argsObj);
+
+                messages.Add(new JObject
+                {
+                    ["role"] = "tool",
+                    ["tool_call_id"] = callId,
+                    ["name"] = name,
+                    ["content"] = resultText
+                });
+            }
+        }
+        return "[limit] Przekroczono limit iteracji narzędzi.";
     }
 
     private static void LoadDotEnv()

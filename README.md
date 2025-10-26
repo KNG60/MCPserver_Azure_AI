@@ -8,16 +8,26 @@ Ten repozytorium zawiera:
 
 - .NET 8.0 SDK lub nowszy
 
-## Szybki start
+## Budowa projektu
 
 ```bash
 dotnet build
-dotnet run --project McpClient/McpClient.csproj -- "Sprawdź, czy https://example.com jest dostępne (użyj narzędzia check_url)."
 ```
 
-## Wysyłanie promptu
+Tryb czatu (interaktywny, jedna sesja MCP na wiele pytań):
 
-Prompt — sprawdź URL (check_url)
+```bash
+dotnet run --project McpClient/McpClient.csproj -- --chat
+# alias: -i
+```
+
+W trybie czatu dostępne są komendy:
+- `/reset` — czyści historię rozmowy (pozostawia tylko wiadomość systemową),
+- `/exit` lub `/quit` — kończy działanie klienta.
+
+## Wysyłanie promptu (nie interaktywny)
+
+Prompt — sprawdź URL
 ```bash
 dotnet run --project McpClient/McpClient.csproj -- "Sprawdź, czy wp.pl jest dostępne."
 ```
@@ -120,49 +130,9 @@ Klient `McpClient` uruchamia lokalnie serwer MCP (projekt `McpServer`) przez `do
 
 ### Konfiguracja środowiska
 
-Ustaw zmienne środowiskowe (np. przez plik `.env` lub w środowisku powłoki):
-
 ```bash
 export AZURE_OPENAI_API_KEY="<twój_klucz>"
 export AZURE_OPENAI_ENDPOINT="https://<twoja_nazwa>.openai.azure.com"
-export AZURE_OPENAI_CHAT_DEPLOYMENT="<nazwa_deploymentu_modelu>" # np. gpt-4o-mini
-# Opcjonalnie, jeśli projekt serwera nie jest w katalogu głównym repo:
-# export MCP_SERVER_PROJECT="/pełna/ścieżka/do/McpServer.csproj"
+export AZURE_OPENAI_CHAT_DEPLOYMENT="<nazwa_deploymentu_modelu>"
 ```
 
-Obsługiwane są także aliasy: `AZURE_OPENAI_KEY`, `AZURE_OPENAI_ENDPOINT_BASE`, `AZURE_OPENAI_RESOURCE_ENDPOINT`, `AZURE_OPENAI_API_VERSION` (domyślnie `2024-08-01-preview`).
-
-Możesz też użyć pliku `.env` w katalogu repo (klient sam go wczyta):
-
-```properties
-AZURE_OPENAI_ENDPOINT=https://<twoja_nazwa>.openai.azure.com
-AZURE_OPENAI_API_KEY=***
-AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-4o-mini
-AZURE_OPENAI_API_VERSION=2024-08-01-preview
-```
-
-Wartości w `.env` nie są commitowane (patrz `.gitignore`).
-
-### Budowanie i uruchomienie klienta
-
-```bash
-dotnet build
-dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
-```
-
-Przykładowy przepływ:
-1. Klient prosi model o rozwiązanie zadania i przekazuje specyfikacje narzędzi (pobraną z MCP).
-2. Model może poprosić o wywołanie narzędzia (tool_calls).
-3. Klient wywołuje odpowiednie narzędzie przez MCP (`tools/call`) i dołącza wynik jako wiadomość `tool`.
-4. Model finalizuje odpowiedź tekstową dla użytkownika.
-
-> Uwaga: W ramach tej migracji stary plik `azure_ai.py` został zastąpiony rozwiązaniem w .NET (projekt `McpClient`).
-
-## Troubleshooting
-
-- `dotnet: command not found` lub `otnet: command not found`:
-   - Użyj PowerShell/cmd (Start → "Developer PowerShell for VS"), albo dodaj .NET SDK do PATH w Bash.
-- Błąd Azure OpenAI (HTTP 4xx/5xx):
-   - Sprawdź poprawność klucza, deploymentu i regionu. `AZURE_OPENAI_ENDPOINT` powinien być bazowym adresem hosta: `https://<twoja_nazwa>.openai.azure.com` (bez ścieżki `/openai/deployments/...`).
-- MCP server nie startuje:
-   - Zweryfikuj ścieżkę `McpServer/McpServer.csproj` lub ustaw `MCP_SERVER_PROJECT` na pełną ścieżkę do projektu serwera.
