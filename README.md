@@ -40,7 +40,7 @@ Strona wp.pl jest dostępna (status 200 OK, czas odpowiedzi 210 ms).
 
 Prompt — podaj czas
 ```bash
-dotnet run --project McpClient/McpClient.csproj -- "podaj czas, a potem powiedz wynik po polsku."
+dotnet run --project McpClient/McpClient.csproj -- "podaj czas"
 ```
 
 Przykładowy wynik:
@@ -60,7 +60,48 @@ Przykładowy wynik:
 Aktualna temperatura w Warszawie wynosi 7,2°C.
 ```
 
+Prompt — zasoby
+```bash
+dotnet run --project McpClient/McpClient.csproj -- "Wypisz listę utworów 'Led Zeppelin'."
+```
+Przykładowy wynik:
+
+```
+Oto lista utworów zespołu Led Zeppelin:
+
+1. **BBC Sessions [Disc 1] [Live]**
+   - Communication Breakdown
+   - Communication Breakdown(2)
+   - Communication Breakdown(3)
+   - Dazed and Confused
+   - How Many More Times
+   - I Can't Quit You Baby
+   - I Can't Quit You Baby(2)
+   ...
+```
+
+```bash
+dotnet run --project McpClient/McpClient.csproj -- "Znajdz wykonawcę utworu 'Black Dog'."
+```
+Przykładowy wynik:
+
+```
+Oto lista utworów zespołu Led Zeppelin:
+
+1. **BBC Sessions [Disc 1] [Live]**
+   - Communication Breakdown
+   - Communication Breakdown(2)
+   - Communication Breakdown(3)
+   - Dazed and Confused
+   - How Many More Times
+   - I Can't Quit You Baby
+   - I Can't Quit You Baby(2)
+   ...
+```
+
+
 ## Funkcjonalności
+
 
 Serwer implementuje następujące narzędzia (tools):
 
@@ -76,6 +117,31 @@ Serwer implementuje następujące narzędzia (tools):
    - Działa online (Open‑Meteo: geocoding + current temperature), z fallbackiem offline gdy API jest niedostępne.
    - Parametry: `city` (string), `units` (string, opcjonalnie: `metric`/`imperial`)
    - Przykład: `{"city": "Warszawa", "units": "metric"}`
+
+4. **db_query** — Zapytanie tylko do odczytu (SELECT) do bazy SQLite
+   - Parametry:
+     - `sql` (string, wymagane) — zapytanie SELECT lub WITH … SELECT (z parametrami `@name`),
+     - `parameters` (object, opcjonalne) — mapa `nazwa: wartość` dla parametrów (bez `@`),
+     - `limit` (int, opcjonalne) — maksymalna liczba zwracanych wierszy (domyślnie 100, max 1000).
+   - Zwraca: JSON z polami `rows` (tablica wierszy), `rowCount`, `path`.
+   - Zmienna środowiskowa: `DB_SQLITE_PATH` — ścieżka do pliku bazy (domyślnie `data.sqlite` w katalogu uruchomienia).
+
+5. **db_execute** — Wykonanie poleceń nie-SELECT (INSERT/UPDATE/DELETE/DDL) w SQLite
+6. **db_schema** — Zwraca schemat bazy (tabele i kolumny) jako JSON
+   - Parametry: brak
+   - Zwraca: `path`, `tables` (lista tabel z kolumnami)
+
+7. **db_find_track_artist** — Wyszukiwanie utworów po fragmencie tytułu (Chinook)
+   - Parametry: `title` (string, wymagane), `limit` (int, opcjonalne, domyślnie 10)
+   - Zwraca: `rows` z polami: `TrackId`, `Track`, `Album`, `Artist`
+
+8. **db_list_tracks_by_artist** — Lista utworów dla wykonawcy (Chinook)
+   - Parametry: `artist` (string, wymagane), `limit` (int, opcjonalne, domyślnie 200)
+   - Zwraca: `rows` z polami: `Artist`, `Album`, `Track`
+   - Parametry:
+     - `sql` (string, wymagane) — polecenie bez SELECT (z parametrami `@name`),
+     - `parameters` (object, opcjonalne) — mapa `nazwa: wartość` dla parametrów (bez `@`).
+   - Zwraca: tekst z informacją o `affectedRows` i ścieżce bazy.
 
 ## Protokół komunikacji
 
@@ -103,6 +169,30 @@ Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
 
 ```json
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check_url","arguments":{"url":"https://example.com","method":"HEAD","timeoutMs":3000}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"db_execute","arguments":{"sql":"CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, title TEXT)","parameters":{}}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"db_execute","arguments":{"sql":"INSERT INTO notes(title) VALUES(@t)","parameters":{"t":"hello"}}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"db_query","arguments":{"sql":"SELECT id, title FROM notes WHERE title LIKE @p","parameters":{"p":"h%"},"limit":100}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"db_schema","arguments":{}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"db_find_track_artist","arguments":{"title":"Black Dog","limit":5}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"db_list_tracks_by_artist","arguments":{"artist":"Led Zeppelin","limit":20}}}
 ```
 
 ## Struktura projektu
@@ -134,5 +224,7 @@ Klient `McpClient` uruchamia lokalnie serwer MCP (projekt `McpServer`) przez `do
 export AZURE_OPENAI_API_KEY="<twój_klucz>"
 export AZURE_OPENAI_ENDPOINT="https://<twoja_nazwa>.openai.azure.com"
 export AZURE_OPENAI_CHAT_DEPLOYMENT="<nazwa_deploymentu_modelu>"
+# Opcjonalnie: ścieżka do bazy SQLite dla serwera MCP
+export DB_SQLITE_PATH="/pełna/ścieżka/do/data.sqlite"
 ```
 

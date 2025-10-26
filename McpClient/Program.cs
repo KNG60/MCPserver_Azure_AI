@@ -362,6 +362,19 @@ internal sealed class McpJsonRpcClient : IAsyncDisposable
             WorkingDirectory = Path.GetDirectoryName(serverProjectPath) ?? Directory.GetCurrentDirectory()
         };
 
+        // Ensure the MCP server uses Chinook database if available and not overridden
+        try
+        {
+            var serverDir = Path.GetDirectoryName(serverProjectPath) ?? Directory.GetCurrentDirectory();
+            var chinookPath = Path.Combine(serverDir, "chinook.db");
+            var currentEnv = Environment.GetEnvironmentVariable("DB_SQLITE_PATH");
+            if (string.IsNullOrWhiteSpace(currentEnv) && File.Exists(chinookPath))
+            {
+                psi.EnvironmentVariables["DB_SQLITE_PATH"] = chinookPath;
+            }
+        }
+        catch { /* ignore env setup errors */ }
+
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         proc.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.Error.WriteLine($"[server] {e.Data}"); };
 
