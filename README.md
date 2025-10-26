@@ -12,10 +12,12 @@ Ten repozytorium zawiera:
 
 ```bash
 dotnet build
+dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
 ```
 
 ## Wysyłanie promptu
-Promptu - dodawanie
+
+Prompt — dodawanie
 ```bash
 dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
 ```
@@ -25,7 +27,7 @@ Przykładowy wynik:
 ```
 Wynik dodawania 2 i 3 to 5.
 ```
-Promptu - podaj czas
+Prompt — podaj czas
 ```bash
 dotnet run --project McpClient/McpClient.csproj -- "podaj czas, a potem powiedz wynik po polsku."
 ```
@@ -33,7 +35,18 @@ dotnet run --project McpClient/McpClient.csproj -- "podaj czas, a potem powiedz 
 Przykładowy wynik:
 
 ```
-Wynik dodawania 2 i 3 to 5.
+Aktualny czas serwera to 19:19:36.
+```
+
+Prompt — pogoda (online, Open‑Meteo)
+```bash
+dotnet run --project McpClient/McpClient.csproj -- "Podaj pogodę dla Warszawy w stopniach Celsjusza."
+```
+
+Przykładowy wynik:
+
+```
+Aktualna temperatura w Warszawie wynosi 7,2°C.
 ```
 
 ## Funkcjonalności
@@ -47,6 +60,11 @@ Serwer implementuje następujące narzędzia (tools):
 2. **add** - Dodaje dwie liczby
    - Parametry: `a` (number), `b` (number)
    - Przykład: `{"a": 5, "b": 3}`
+
+3. **check_weather** - Informacja o pogodzie dla miasta
+   - Działa online (Open‑Meteo: geocoding + current temperature), z fallbackiem offline gdy API jest niedostępne.
+   - Parametry: `city` (string), `units` (string, opcjonalnie: `metric`/`imperial`)
+   - Przykład: `{"city": "Warszawa", "units": "metric"}`
 
 ## Protokół komunikacji
 
@@ -66,6 +84,10 @@ Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_time","arguments":{}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"check_weather","arguments":{"city":"Warszawa","units":"metric"}}}
 ```
 
 ```json
