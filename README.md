@@ -12,21 +12,22 @@ Ten repozytorium zawiera:
 
 ```bash
 dotnet build
-dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
+dotnet run --project McpClient/McpClient.csproj -- "Sprawdź, czy https://example.com jest dostępne (użyj narzędzia check_url)."
 ```
 
 ## Wysyłanie promptu
 
-Prompt — dodawanie
+Prompt — sprawdź URL (check_url)
 ```bash
-dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
+dotnet run --project McpClient/McpClient.csproj -- "Sprawdź, czy wp.pl jest dostępne."
 ```
 
 Przykładowy wynik:
 
 ```
-Wynik dodawania 2 i 3 to 5.
+Strona wp.pl jest dostępna (status 200 OK, czas odpowiedzi 210 ms).
 ```
+
 Prompt — podaj czas
 ```bash
 dotnet run --project McpClient/McpClient.csproj -- "podaj czas, a potem powiedz wynik po polsku."
@@ -57,9 +58,9 @@ Serwer implementuje następujące narzędzia (tools):
    - Parametry: brak
    - Przykład: `{}`
 
-2. **add** - Dodaje dwie liczby
-   - Parametry: `a` (number), `b` (number)
-   - Przykład: `{"a": 5, "b": 3}`
+2. **check_url** - Sprawdza dostępność strony/URL
+   - Parametry: `url` (string, wymagane), `method` (string: `HEAD`/`GET`, opcjonalnie), `timeoutMs` (integer 100–10000, opcjonalnie)
+   - Przykład: `{"url":"https://example.com","method":"HEAD","timeoutMs":3000}`
 
 3. **check_weather** - Informacja o pogodzie dla miasta
    - Działa online (Open‑Meteo: geocoding + current temperature), z fallbackiem offline gdy API jest niedostępne.
@@ -91,7 +92,7 @@ Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add","arguments":{"a":10,"b":20}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check_url","arguments":{"url":"https://example.com","method":"HEAD","timeoutMs":3000}}}
 ```
 
 ## Struktura projektu

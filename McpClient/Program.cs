@@ -34,7 +34,7 @@ internal class Program
 
             var userPrompt = args.Length > 0
                 ? string.Join(" ", args)
-                : "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku.";
+                : "podaj kontynenty świata.";
 
             var llm = new AzureChatClient(config);
             var messages = new List<JObject>

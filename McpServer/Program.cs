@@ -2,6 +2,10 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Text;
+using System.Linq;
+using System.Globalization;
+using System.Collections.Generic;
+using System.Diagnostics;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -136,25 +140,18 @@ class McpServer
                     },
                     new
                     {
-                        name = "add",
-                        description = "Adds two numbers together",
+                        name = "check_url",
+                        description = "Checks if a given URL is reachable and returns HTTP status and latency",
                         inputSchema = new
                         {
                             type = "object",
                             properties = new
                             {
-                                a = new
-                                {
-                                    type = "number",
-                                    description = "First number"
-                                },
-                                b = new
-                                {
-                                    type = "number",
-                                    description = "Second number"
-                                }
+                                url = new { type = "string", description = "Absolute URL to check (e.g., https://example.com)" },
+                                method = new { type = "string", description = "Preferred HTTP method (HEAD or GET)", @enum = new[] { "HEAD", "GET" } },
+                                timeoutMs = new { type = "integer", description = "Timeout in milliseconds (100-10000)", minimum = 100, maximum = 10000 }
                             },
-                            required = new[] { "a", "b" }
+                            required = new[] { "url" }
                         }
                     },
                     new
@@ -187,7 +184,7 @@ class McpServer
         var content = toolName switch
         {
             "get_time" => ExecuteGetTime(),
-            "add" => ExecuteAdd(arguments),
+            "check_url" => ExecuteCheckUrl(arguments),
             "check_weather" => ExecuteCheckWeather(arguments),
             _ => throw new Exception($"Unknown tool: {toolName}")
         };
@@ -215,12 +212,72 @@ class McpServer
         return $"Current server time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}";
     }
 
-    private string ExecuteAdd(JObject? arguments)
+    private string ExecuteCheckUrl(JObject? arguments)
     {
-        var a = arguments?["a"]?.ToObject<double>() ?? 0;
-        var b = arguments?["b"]?.ToObject<double>() ?? 0;
-        var result = a + b;
-        return $"{a} + {b} = {result}";
+        var url = arguments?["url"]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(url)) return "Parameter 'url' is required";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return "Provide a valid absolute http(s) URL";
+
+        var methodPref = (arguments?["method"]?.ToString() ?? "HEAD").ToUpperInvariant();
+        if (methodPref != "HEAD" && methodPref != "GET") methodPref = "HEAD";
+        int timeoutMs = arguments?["timeoutMs"]?.ToObject<int?>() ?? 3000;
+        if (timeoutMs < 100) timeoutMs = 100; if (timeoutMs > 10000) timeoutMs = 10000;
+
+        try
+        {
+            using var cts = new System.Threading.CancellationTokenSource(timeoutMs);
+            var sw = Stopwatch.StartNew();
+
+            var ok = TryRequest(uri, methodPref, cts.Token, out var status, out var reason);
+            if (!ok && methodPref == "HEAD")
+            {
+                // Fallback to GET if HEAD rejected/failed
+                ok = TryRequest(uri, "GET", cts.Token, out status, out reason);
+            }
+            sw.Stop();
+
+            if (ok)
+            {
+                return $"URL {uri} dostępny (status {(int)status} {reason}, {sw.ElapsedMilliseconds}ms)";
+            }
+            else
+            {
+                return $"URL {uri} nieosiągalny (status {(int)status} {reason}, {sw.ElapsedMilliseconds}ms)";
+            }
+        }
+        catch (TaskCanceledException)
+        {
+            return $"URL {uri} timeout po {timeoutMs}ms";
+        }
+        catch (Exception ex)
+        {
+            return $"URL {uri} błąd: {ex.Message}";
+        }
+    }
+
+    private bool TryRequest(Uri uri, string method, System.Threading.CancellationToken ct, out System.Net.HttpStatusCode status, out string reason)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(method == "HEAD" ? HttpMethod.Head : HttpMethod.Get, uri);
+            using var resp = _http.Send(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            status = resp.StatusCode;
+            reason = resp.ReasonPhrase ?? status.ToString();
+            return (int)status >= 200 && (int)status < 400;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode.HasValue)
+        {
+            status = ex.StatusCode.Value;
+            reason = ex.Message;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            status = 0;
+            reason = ex.Message;
+            return false;
+        }
     }
 
     private string ExecuteCheckWeather(JObject? arguments)
