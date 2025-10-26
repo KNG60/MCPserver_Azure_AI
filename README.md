@@ -8,31 +8,43 @@ Ten repozytorium zawiera:
 
 - .NET 8.0 SDK lub nowszy
 
-## Budowanie projektu
+## Szybki start
 
 ```bash
 dotnet build
 ```
 
-## wysyłanie propmptu
-
+## Wysyłanie promptu
+Promptu - dodawanie
 ```bash
 dotnet run --project McpClient/McpClient.csproj -- "Dodaj 2 i 3 używając narzędzia add, a potem powiedz wynik po polsku."
+```
+
+Przykładowy wynik:
+
+```
+Wynik dodawania 2 i 3 to 5.
+```
+Promptu - podaj czas
+```bash
+dotnet run --project McpClient/McpClient.csproj -- "podaj czas, a potem powiedz wynik po polsku."
+```
+
+Przykładowy wynik:
+
+```
+Wynik dodawania 2 i 3 to 5.
 ```
 
 ## Funkcjonalności
 
 Serwer implementuje następujące narzędzia (tools):
 
-1. **echo** - Zwraca otrzymaną wiadomość
-   - Parametry: `message` (string)
-   - Przykład: `{"message": "Hello, World!"}`
-
-2. **get_time** - Zwraca bieżący czas serwera
+1. **get_time** - Zwraca bieżący czas serwera
    - Parametry: brak
    - Przykład: `{}`
 
-3. **add** - Dodaje dwie liczby
+2. **add** - Dodaje dwie liczby
    - Parametry: `a` (number), `b` (number)
    - Przykład: `{"a": 5, "b": 3}`
 
@@ -50,11 +62,6 @@ Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
 **Lista narzędzi:**
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
-```
-
-**Wywołanie narzędzia:**
-```json
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"message":"Hello!"}}}
 ```
 
 ```json
@@ -102,6 +109,17 @@ export AZURE_OPENAI_CHAT_DEPLOYMENT="<nazwa_deploymentu_modelu>" # np. gpt-4o-mi
 
 Obsługiwane są także aliasy: `AZURE_OPENAI_KEY`, `AZURE_OPENAI_ENDPOINT_BASE`, `AZURE_OPENAI_RESOURCE_ENDPOINT`, `AZURE_OPENAI_API_VERSION` (domyślnie `2024-08-01-preview`).
 
+Możesz też użyć pliku `.env` w katalogu repo (klient sam go wczyta):
+
+```properties
+AZURE_OPENAI_ENDPOINT=https://<twoja_nazwa>.openai.azure.com
+AZURE_OPENAI_API_KEY=***
+AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-4o-mini
+AZURE_OPENAI_API_VERSION=2024-08-01-preview
+```
+
+Wartości w `.env` nie są commitowane (patrz `.gitignore`).
+
 ### Budowanie i uruchomienie klienta
 
 ```bash
@@ -116,3 +134,12 @@ Przykładowy przepływ:
 4. Model finalizuje odpowiedź tekstową dla użytkownika.
 
 > Uwaga: W ramach tej migracji stary plik `azure_ai.py` został zastąpiony rozwiązaniem w .NET (projekt `McpClient`).
+
+## Troubleshooting
+
+- `dotnet: command not found` lub `otnet: command not found`:
+   - Użyj PowerShell/cmd (Start → "Developer PowerShell for VS"), albo dodaj .NET SDK do PATH w Bash.
+- Błąd Azure OpenAI (HTTP 4xx/5xx):
+   - Sprawdź poprawność klucza, deploymentu i regionu. `AZURE_OPENAI_ENDPOINT` powinien być bazowym adresem hosta: `https://<twoja_nazwa>.openai.azure.com` (bez ścieżki `/openai/deployments/...`).
+- MCP server nie startuje:
+   - Zweryfikuj ścieżkę `McpServer/McpServer.csproj` lub ustaw `MCP_SERVER_PROJECT` na pełną ścieżkę do projektu serwera.

@@ -124,24 +124,6 @@ class McpServer
                 {
                     new
                     {
-                        name = "echo",
-                        description = "Echoes back the provided message",
-                        inputSchema = new
-                        {
-                            type = "object",
-                            properties = new
-                            {
-                                message = new
-                                {
-                                    type = "string",
-                                    description = "Message to echo back"
-                                }
-                            },
-                            required = new[] { "message" }
-                        }
-                    },
-                    new
-                    {
                         name = "get_time",
                         description = "Returns the current server time",
                         inputSchema = new
@@ -187,7 +169,6 @@ class McpServer
 
         var content = toolName switch
         {
-            "echo" => ExecuteEcho(arguments),
             "get_time" => ExecuteGetTime(),
             "add" => ExecuteAdd(arguments),
             _ => throw new Exception($"Unknown tool: {toolName}")
@@ -209,12 +190,6 @@ class McpServer
                 }
             }
         };
-    }
-
-    private string ExecuteEcho(JObject? arguments)
-    {
-        var message = arguments?["message"]?.ToString() ?? "No message provided";
-        return $"Echo: {message}";
     }
 
     private string ExecuteGetTime()
