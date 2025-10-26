@@ -1,0 +1,5 @@
+/bin
+/obj
+
+# Environment variables (contains sensitive data)
+.env
