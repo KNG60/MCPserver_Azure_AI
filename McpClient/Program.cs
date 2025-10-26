@@ -61,6 +61,12 @@ internal class Program
                     }
                     if (string.IsNullOrWhiteSpace(trimmed)) continue;
 
+                    // Echo user's query in blue
+                    var prevColor = Console.ForegroundColor;
+                    Console.ForegroundColor = ConsoleColor.Blue;
+                    Console.WriteLine($"you: {trimmed}");
+                    Console.ForegroundColor = prevColor;
+
                     messages.Add(new JObject { ["role"] = "user", ["content"] = trimmed });
                     var answer = await CompleteOnce(messages, toolSpecs, llm, mcp);
                     if (answer == null)
@@ -68,7 +74,11 @@ internal class Program
                         Console.Error.WriteLine("[błąd] Brak odpowiedzi.");
                         continue;
                     }
+                    // Assistant response in green
+                    prevColor = Console.ForegroundColor;
+                    Console.ForegroundColor = ConsoleColor.Green;
                     Console.WriteLine(answer);
+                    Console.ForegroundColor = prevColor;
                     messages.Add(new JObject { ["role"] = "assistant", ["content"] = answer });
                 }
                 return 0;
@@ -79,7 +89,11 @@ internal class Program
                 var messages = new List<JObject> { baseSystem, new JObject { ["role"] = "user", ["content"] = userPrompt } };
                 var answer = await CompleteOnce(messages, toolSpecs, llm, mcp);
                 if (answer == null) return 2;
+                // Single-shot: assistant response in green
+                var prevColor = Console.ForegroundColor;
+                Console.ForegroundColor = ConsoleColor.Green;
                 Console.WriteLine(answer);
+                Console.ForegroundColor = prevColor;
                 return 0;
             }
         }
