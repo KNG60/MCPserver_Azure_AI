@@ -33,6 +33,14 @@ internal class Program
                 Arguments = new List<string> { "run", "--project", config.ServerProjectPath },
                 WorkingDirectory = Path.GetDirectoryName(config.ServerProjectPath)
             };
+            // Surface server logs in the client terminal (stderr) for visibility
+            stdioOptions.StandardErrorLines = line =>
+            {
+                if (!string.IsNullOrWhiteSpace(line))
+                {
+                    Console.Error.WriteLine($"[mcp-server] {line}");
+                }
+            };
             // Pass Chinook path if present and env not set
             try
             {
