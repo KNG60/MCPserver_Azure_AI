@@ -1,8 +1,8 @@
-# Prosty serwer MCP w C# + Klient LLM
+# MCP C# SDK: serwer + klient (Azure OpenAI)
 
-Ten repozytorium zawiera:
-- prosty serwer Model Context Protocol (MCP) w języku C# (projekt `McpServer`),
-- klienta w C#, który wykorzystuje Azure OpenAI (Chat Completions) do wywoływania narzędzi MCP przez LLM (projekt `McpClient`).
+To repo zawiera:
+- serwer Model Context Protocol (MCP) zbudowany na oficjalnym ModelContextProtocol C# SDK (projekt `McpServer`),
+- klienta w C#, który łączy się z serwerem przez stdio używając tego samego SDK i udostępnia narzędzia LLM‑owi (Azure OpenAI) w trybie tools/function calling (projekt `McpClient`).
 
 ## Wymagania
 
@@ -143,61 +143,16 @@ Serwer implementuje następujące narzędzia (tools):
      - `parameters` (object, opcjonalne) — mapa `nazwa: wartość` dla parametrów (bez `@`).
    - Zwraca: tekst z informacją o `affectedRows` i ścieżce bazy.
 
-## Protokół komunikacji
+## Jak to działa (skrót)
 
-Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
-
-### Przykładowe żądania
-
-**Inicjalizacja:**
-```json
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","clientInfo":{"name":"test-client","version":"1.0.0"}}}
-```
-
-**Lista narzędzi:**
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/list"}
-```
-
-```json
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_time","arguments":{}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"check_weather","arguments":{"city":"Warszawa","units":"metric"}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check_url","arguments":{"url":"https://example.com","method":"HEAD","timeoutMs":3000}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"db_execute","arguments":{"sql":"CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, title TEXT)","parameters":{}}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"db_execute","arguments":{"sql":"INSERT INTO notes(title) VALUES(@t)","parameters":{"t":"hello"}}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"db_query","arguments":{"sql":"SELECT id, title FROM notes WHERE title LIKE @p","parameters":{"p":"h%"},"limit":100}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"db_schema","arguments":{}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"db_find_track_artist","arguments":{"title":"Black Dog","limit":5}}}
-```
-
-```json
-{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"db_list_tracks_by_artist","arguments":{"artist":"Led Zeppelin","limit":20}}}
-```
+- Serwer MCP (`McpServer`) jest hostowany przez `Microsoft.Extensions.Hosting` i uruchamiany w trybie stdio przez MCP SDK (`AddMcpServer().WithStdioServerTransport()`).
+- Narzędzia (tools) są rejestrowane przez atrybuty `[McpServerToolType]` i `[McpServerTool]` na metodach w kodzie.
+- Klient MCP (`McpClient`) uruchamia serwer jako proces potomny przez `StdioClientTransport` i łączy się z nim protokołem MCP.
+- Lista narzędzi jest mapowana na specyfikację „tools” dla Chat Completions, a LLM może je wywoływać w pętli do uzyskania odpowiedzi.
 
 ## Struktura projektu
 
-- `McpServer/Program.cs` - Główna logika serwera MCP
+- `McpServer/Program.cs` - Serwer MCP oparty o oficjalny C# SDK (Host + atrybuty narzędzi)
 - `McpServer/McpServer.csproj` - Plik projektu .NET serwera MCP
 - `McpClient/Program.cs` - Klient LLM (Azure OpenAI) integrujący narzędzia MCP
 - `McpClient/McpClient.csproj` - Plik projektu .NET klienta
@@ -205,14 +160,7 @@ Serwer komunikuje się przez stdin/stdout używając JSON-RPC 2.0.
 
 ## Implementacja
 
-Serwer implementuje podstawowe metody protokołu MCP:
-- `initialize` - Inicjalizacja serwera
-- `tools/list` - Lista dostępnych narzędzi
-- `tools/call` - Wywołanie narzędzia
-- `resources/list` - Lista zasobów (pusta)
-- `prompts/list` - Lista promptów (pusta)
-
-Komunikaty są logowane do stderr, aby nie zakłócać komunikacji JSON-RPC przez stdout.
+Komunikacja JSON‑RPC oraz negocjacja MCP są w pełni obsługiwane przez ModelContextProtocol C# SDK (NuGet: `ModelContextProtocol`). Logi serwera są kierowane na stderr, aby stdout pozostał czysty dla protokołu.
 
 ## Klient MCP (C# + Azure OpenAI)
 

@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Threading.Tasks;
-using System.Linq;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -24,8 +25,28 @@ internal class Program
                 return 1;
             }
 
-            await using var mcp = await McpJsonRpcClient.StartAsync(config.ServerProjectPath);
-            await mcp.InitializeAsync();
+            // Start MCP server via SDK client transport (stdio)
+            var stdioOptions = new StdioClientTransportOptions
+            {
+                Name = "csharp-mcp-server",
+                Command = "dotnet",
+                Arguments = new List<string> { "run", "--project", config.ServerProjectPath },
+                WorkingDirectory = Path.GetDirectoryName(config.ServerProjectPath)
+            };
+            // Pass Chinook path if present and env not set
+            try
+            {
+                var serverDir = Path.GetDirectoryName(config.ServerProjectPath) ?? Directory.GetCurrentDirectory();
+                var chinookPath = Path.Combine(serverDir, "chinook.db");
+                if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DB_SQLITE_PATH")) && File.Exists(chinookPath))
+                {
+                    stdioOptions.EnvironmentVariables = new Dictionary<string, string?> { ["DB_SQLITE_PATH"] = chinookPath };
+                }
+            }
+            catch { }
+
+            var clientTransport = new StdioClientTransport(stdioOptions);
+            await using var mcp = await McpClient.CreateAsync(clientTransport);
 
             var tools = await mcp.ListToolsAsync();
             var toolSpecs = ToolConverter.ToOpenAITools(tools);
@@ -104,7 +125,7 @@ internal class Program
         }
     }
 
-    private static async Task<string?> CompleteOnce(List<JObject> messages, JArray toolSpecs, AzureChatClient llm, McpJsonRpcClient mcp)
+    private static async Task<string?> CompleteOnce(List<JObject> messages, JArray toolSpecs, AzureChatClient llm, McpClient mcp)
     {
         const int maxToolIterations = 5;
         for (int i = 0; i < maxToolIterations; i++)
@@ -144,14 +165,22 @@ internal class Program
                 try { argsObj = string.IsNullOrWhiteSpace(argumentsJson) ? new JObject() : JObject.Parse(argumentsJson); }
                 catch { argsObj = new JObject { ["raw"] = argumentsJson }; }
 
-                var resultText = await mcp.CallToolAsync(name, argsObj);
+                // Convert JObject args to Dictionary<string, object?> for SDK
+                var dict = new Dictionary<string, object?>();
+                foreach (var prop in argsObj.Properties())
+                {
+                    dict[prop.Name] = (prop.Value as JValue)?.Value ?? prop.Value;
+                }
+
+                var result = await mcp.CallToolAsync(name, dict);
+                var text = result.Content.FirstOrDefault(c => c.Type == "text") is TextContentBlock tcb ? tcb.Text : string.Empty;
 
                 messages.Add(new JObject
                 {
                     ["role"] = "tool",
                     ["tool_call_id"] = callId,
                     ["name"] = name,
-                    ["content"] = resultText
+                    ["content"] = text
                 });
             }
         }
@@ -303,14 +332,24 @@ internal sealed class AzureChatClient
         return JObject.Parse(json);
     }
 }
-
 internal static class ToolConverter
 {
-    public static JArray ToOpenAITools(List<McpTool> tools)
+    public static JArray ToOpenAITools(IList<McpClientTool> tools)
     {
         var arr = new JArray();
         foreach (var t in tools)
         {
+            JObject parameters;
+            try
+            {
+                var raw = t.JsonSchema.GetRawText();
+                parameters = string.IsNullOrWhiteSpace(raw) ? new JObject { ["type"] = "object" } : JObject.Parse(raw);
+            }
+            catch
+            {
+                parameters = new JObject { ["type"] = "object" };
+            }
+
             var tool = new JObject
             {
                 ["type"] = "function",
@@ -318,182 +357,11 @@ internal static class ToolConverter
                 {
                     ["name"] = t.Name,
                     ["description"] = t.Description ?? string.Empty,
-                    ["parameters"] = t.InputSchema ?? new JObject { ["type"] = "object" }
+                    ["parameters"] = parameters
                 }
             };
             arr.Add(tool);
         }
         return arr;
-    }
-}
-
-internal sealed class McpTool
-{
-    public string Name { get; set; } = string.Empty;
-    public string? Description { get; set; }
-    public JObject? InputSchema { get; set; }
-}
-
-internal sealed class McpJsonRpcClient : IAsyncDisposable
-{
-    private readonly Process _proc;
-    private readonly StreamReader _reader;
-    private readonly StreamWriter _writer;
-    private int _nextId = 1;
-
-    private McpJsonRpcClient(Process proc, StreamReader reader, StreamWriter writer)
-    {
-        _proc = proc;
-        _reader = reader;
-        _writer = writer;
-    }
-
-    public static async Task<McpJsonRpcClient> StartAsync(string serverProjectPath)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-            Arguments = $"run --project \"{serverProjectPath}\"",
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = Path.GetDirectoryName(serverProjectPath) ?? Directory.GetCurrentDirectory()
-        };
-
-        // Ensure the MCP server uses Chinook database if available and not overridden
-        try
-        {
-            var serverDir = Path.GetDirectoryName(serverProjectPath) ?? Directory.GetCurrentDirectory();
-            var chinookPath = Path.Combine(serverDir, "chinook.db");
-            var currentEnv = Environment.GetEnvironmentVariable("DB_SQLITE_PATH");
-            if (string.IsNullOrWhiteSpace(currentEnv) && File.Exists(chinookPath))
-            {
-                psi.EnvironmentVariables["DB_SQLITE_PATH"] = chinookPath;
-            }
-        }
-        catch { /* ignore env setup errors */ }
-
-        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        proc.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.Error.WriteLine($"[server] {e.Data}"); };
-
-        if (!proc.Start()) throw new Exception("Nie udało się uruchomić serwera MCP");
-        proc.BeginErrorReadLine();
-
-        var reader = new StreamReader(proc.StandardOutput.BaseStream, Encoding.UTF8);
-        var writer = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
-
-        // Give server a moment to start
-        await Task.Delay(200);
-
-        return new McpJsonRpcClient(proc, reader, writer);
-    }
-
-    public async Task InitializeAsync()
-    {
-        var req = new JObject
-        {
-            ["jsonrpc"] = "2.0",
-            ["id"] = NextId(),
-            ["method"] = "initialize",
-            ["params"] = new JObject
-            {
-                ["protocolVersion"] = "2024-11-05",
-                ["clientInfo"] = new JObject
-                {
-                    ["name"] = "csharp-mcp-client",
-                    ["version"] = "1.0.0"
-                }
-            }
-        };
-        await SendAsync(req);
-        await ReadAsync(); // ignore the content for now
-    }
-
-    public async Task<List<McpTool>> ListToolsAsync()
-    {
-        var req = new JObject
-        {
-            ["jsonrpc"] = "2.0",
-            ["id"] = NextId(),
-            ["method"] = "tools/list"
-        };
-        await SendAsync(req);
-        var res = await ReadAsync();
-        var result = res["result"] as JObject;
-        var toolsArr = result?["tools"] as JArray ?? new JArray();
-        var list = new List<McpTool>();
-        foreach (var tkn in toolsArr)
-        {
-            var t = (JObject)tkn;
-            list.Add(new McpTool
-            {
-                Name = t["name"]?.ToString() ?? string.Empty,
-                Description = t["description"]?.ToString(),
-                InputSchema = t["inputSchema"] as JObject
-            });
-        }
-        return list;
-    }
-
-    public async Task<string> CallToolAsync(string name, JObject arguments)
-    {
-        var req = new JObject
-        {
-            ["jsonrpc"] = "2.0",
-            ["id"] = NextId(),
-            ["method"] = "tools/call",
-            ["params"] = new JObject
-            {
-                ["name"] = name,
-                ["arguments"] = arguments
-            }
-        };
-        await SendAsync(req);
-        var res = await ReadAsync();
-        var result = res["result"] as JObject;
-        var contentArr = result?["content"] as JArray;
-        var first = contentArr?.Count > 0 ? contentArr[0] as JObject : null;
-        var text = first?["text"]?.ToString() ?? string.Empty;
-        return text;
-    }
-
-    private async Task SendAsync(JObject req)
-    {
-        var json = req.ToString(Formatting.None);
-        await _writer.WriteLineAsync(json);
-    }
-
-    private async Task<JObject> ReadAsync()
-    {
-        var line = await _reader.ReadLineAsync();
-        if (line == null) throw new EndOfStreamException("MCP server closed the stream");
-        try
-        {
-            return JObject.Parse(line);
-        }
-        catch (Exception ex)
-        {
-            throw new Exception($"Invalid JSON from MCP server: {line}\n{ex.Message}");
-        }
-    }
-
-    private int NextId() => _nextId++;
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            if (!_proc.HasExited)
-            {
-                _proc.Kill(entireProcessTree: true);
-                await _proc.WaitForExitAsync();
-            }
-        }
-        catch { /* ignore */ }
-        _reader.Dispose();
-        _writer.Dispose();
-        _proc.Dispose();
     }
 }
